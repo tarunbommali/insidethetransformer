@@ -1,0 +1,6 @@
+{
+  "name": "Inside the Transformer",
+  "description": "An interactive, game-based educational laboratory for exploring GPT-style Decoder-only Transformer architecture backed by a transparent miniature computation engine.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
