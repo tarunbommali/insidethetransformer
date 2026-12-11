@@ -2,11 +2,13 @@ import { create } from "zustand";
 import { getChallengeById } from "../learning/data/challenges";
 import { DEFAULT_SENTENCE, getMissionById, MISSIONS } from "../learning/data/missions";
 import {
+  buildRewardIdempotencyKey,
   ChallengeEvaluationResult,
   checkMissionPrerequisites,
   computeMissionMastery,
   evaluateChallengeAnswer,
   evaluateNewAchievements,
+  extractAwardedRewardKeys,
   extractCompletedLabChallenges,
 } from "../learning/engine/learningEngine";
 import {
@@ -377,8 +379,18 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       missionsList = mRes.success ? mRes.data : [];
     }
 
-    const existing = missionsList.find((m) => m.missionId === missionId);
-    const alreadyCompleted = existing?.status === "completed";
+    const persistedAchRes = await achievementRepository.getAll();
+    const knownAchievements =
+      persistedAchRes.success && persistedAchRes.data.length > state.achievements.length
+        ? persistedAchRes.data
+        : state.achievements;
+    const awardedKeys = extractAwardedRewardKeys({
+      missions: missionsList,
+      challengeAttempts: state.challengeAttempts,
+      achievements: knownAchievements,
+    });
+    const missionKey = buildRewardIdempotencyKey("mission", missionId);
+    const alreadyCompleted = awardedKeys.has(missionKey);
     let totalXPGained = 0;
 
     // 1. Mark target mission completed (independent of optional quiz attempts!)
@@ -422,24 +434,22 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       }
     }
 
-    // 3. Evaluate & persist any newly qualified achievements (strictly idempotent, no duplicate XP)
-    const newAchDefs = evaluateNewAchievements(updatedMissions, state.achievements);
-    const nextAchievements = [...state.achievements];
+    // 3. Evaluate & persist any newly qualified achievements (strictly idempotent via achievement:<id>)
+    const newAchDefs = evaluateNewAchievements(updatedMissions, knownAchievements);
+    const nextAchievements = [...knownAchievements];
     const unlockedAchievements: AchievementId[] = [];
     for (const achDef of newAchDefs) {
+      const achKey = buildRewardIdempotencyKey("achievement", achDef.achievementId);
+      if (awardedKeys.has(achKey)) continue;
       const unlockRes = await achievementRepository.unlock(
         achDef.achievementId,
         achDef.xpAwarded
       );
       if (unlockRes.success) {
-        const alreadyInState = nextAchievements.some(
-          (a) => a.achievementId === achDef.achievementId
-        );
-        if (!alreadyInState) {
-          nextAchievements.push(unlockRes.data);
-          unlockedAchievements.push(achDef.achievementId);
-          totalXPGained += achDef.xpAwarded;
-        }
+        awardedKeys.add(achKey);
+        nextAchievements.push(unlockRes.data);
+        unlockedAchievements.push(achDef.achievementId);
+        totalXPGained += achDef.xpAwarded;
       }
     }
 
@@ -505,10 +515,13 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   completeInteractiveChallenge: async (missionId: MissionId, xpReward = 100) => {
     const state = get();
     const labChallengeId = `LAB_${missionId}`;
-    const alreadyInAttempts = state.challengeAttempts.some(
-      (a) => a.challengeId === labChallengeId && a.isCorrect
-    );
-    if (state.completedInteractiveChallenges.includes(missionId) || alreadyInAttempts) {
+    const awardedKeys = extractAwardedRewardKeys({
+      missions: state.missions,
+      challengeAttempts: state.challengeAttempts,
+      achievements: state.achievements,
+    });
+    const labKey = buildRewardIdempotencyKey("lab", labChallengeId);
+    if (state.completedInteractiveChallenges.includes(missionId) || awardedKeys.has(labKey)) {
       labAudio.play("challenge_pass");
       return { newlyCompleted: false, xpAwarded: 0 };
     }
@@ -596,9 +609,13 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       modelConfig: state.modelConfig,
     });
 
-    const alreadySolved = state.challengeAttempts.some(
-      (a) => a.challengeId === challengeId && a.isCorrect
-    );
+    const awardedKeys = extractAwardedRewardKeys({
+      missions: state.missions,
+      challengeAttempts: state.challengeAttempts,
+      achievements: state.achievements,
+    });
+    const quizKey = buildRewardIdempotencyKey("quiz", challengeId);
+    const alreadySolved = awardedKeys.has(quizKey);
 
     const attempt: ChallengeAttempt = {
       attemptId: generateUniqueId("attempt"),

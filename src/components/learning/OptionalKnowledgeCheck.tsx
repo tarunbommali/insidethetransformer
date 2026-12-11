@@ -75,7 +75,9 @@ export function OptionalKnowledgeCheckView({
   const [singleChoice, setSingleChoice] = useState<number | null>(null);
   const [multiChoice, setMultiChoice] = useState<number[]>([]);
   const [numericInput, setNumericInput] = useState("");
-  const [orderList, setOrderList] = useState<string[]>([]);
+  const [orderList, setOrderList] = useState<string[]>(() =>
+    challenges[initialIdx]?.orderItems ? [...challenges[initialIdx].orderItems] : []
+  );
   const [hintsShown, setHintsShown] = useState(0);
   const [lastResult, setLastResult] = useState<{
     evaluation: ChallengeEvaluationResult;
@@ -150,7 +152,7 @@ export function OptionalKnowledgeCheckView({
   return (
     <section
       aria-label={`Optional Knowledge Check for ${mission.title}`}
-      className="rounded-xl border border-[var(--accent-cyan)]/45 bg-[var(--bg-surface)] p-6"
+      className="rounded-xl border border-[var(--accent-cyan)]/45 bg-[var(--bg-surface)] p-4 sm:p-6"
     >
       {/* Quiz Header */}
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
@@ -324,13 +326,13 @@ export function OptionalKnowledgeCheckView({
                     </span>
                     <span>{item}</span>
                   </div>
-                  <div className="flex shrink-0 items-center gap-1">
+                  <div className="flex shrink-0 items-center gap-1.5">
                     <button
                       type="button"
                       disabled={idx === 0}
                       onClick={() => handleMoveItem(idx, -1)}
                       aria-label={`Move step ${idx + 1} up`}
-                      className="cursor-pointer rounded border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-35"
+                      className="inline-flex min-h-[36px] min-w-[36px] cursor-pointer items-center justify-center rounded border border-[var(--border-subtle)] p-2 text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-35"
                     >
                       <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -339,7 +341,7 @@ export function OptionalKnowledgeCheckView({
                       disabled={idx === orderList.length - 1}
                       onClick={() => handleMoveItem(idx, 1)}
                       aria-label={`Move step ${idx + 1} down`}
-                      className="cursor-pointer rounded border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-35"
+                      className="inline-flex min-h-[36px] min-w-[36px] cursor-pointer items-center justify-center rounded border border-[var(--border-subtle)] p-2 text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-35"
                     >
                       <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -358,11 +360,12 @@ export function OptionalKnowledgeCheckView({
               <input
                 id="quiz-numeric-answer"
                 type="number"
+                inputMode="decimal"
                 step="any"
                 value={numericInput}
                 onChange={(e) => setNumericInput(e.target.value)}
                 placeholder="Enter exact or rounded number…"
-                className="w-60 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 font-mono text-sm text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 font-mono text-sm text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none sm:w-60"
               />
               {activeChallenge.numericUnit && (
                 <span className="font-mono text-xs text-[var(--text-muted)]">

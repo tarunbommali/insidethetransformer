@@ -17,8 +17,21 @@ import {
   computeMissionMastery,
   extractWeakConcepts,
   formatAssessmentStatusLabel,
+  resolveDashboardAssessmentState,
 } from "../modules/learning/engine/learningEngine";
-import { AssessmentStatus, MissionStatus } from "../modules/shared/types";
+import {
+  Achievement,
+  ActiveSession,
+  AssessmentStatus,
+  AttentionExperimentOverrides,
+  ChallengeAttempt,
+  DashboardAssessmentState,
+  LearnerProfile,
+  MissionId,
+  MissionProgress,
+  MissionStatus,
+  SavedExperiment,
+} from "../modules/shared/types";
 import { useAppStore } from "../modules/state/appStore";
 
 function formatAssessmentBadge(
@@ -57,6 +70,19 @@ function formatExplorationStatus(status: MissionStatus): string {
   }
 }
 
+function dashboardStateBadgeStyle(state: DashboardAssessmentState): string {
+  switch (state) {
+    case "Mastered":
+      return "border-[var(--accent-green)]/40 bg-[var(--accent-green)]/10 text-[var(--accent-green)]";
+    case "Concepts to revisit":
+      return "border-[var(--accent-amber)]/45 bg-[var(--accent-amber)]/10 text-[var(--accent-amber)]";
+    case "Assessment available":
+      return "border-[var(--accent-cyan)]/40 bg-[var(--accent-cyan)]/10 text-[var(--accent-cyan)]";
+    case "Not assessed":
+      return "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]";
+  }
+}
+
 function formatTimestamp(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
@@ -68,24 +94,41 @@ function formatTimestamp(iso: string): string {
   });
 }
 
-export function ProgressScreen() {
-  const profile = useAppStore((s) => s.profile);
-  const missions = useAppStore((s) => s.missions);
-  const achievements = useAppStore((s) => s.achievements);
-  const challengeAttempts = useAppStore((s) => s.challengeAttempts);
-  const completedInteractiveChallenges = useAppStore((s) => s.completedInteractiveChallenges);
-  const activeSessions = useAppStore((s) => s.activeSessions);
-  const savedExperiments = useAppStore((s) => s.savedExperiments);
-  const experimentOverrides = useAppStore((s) => s.experimentOverrides);
-  const storagePersistent = useAppStore((s) => s.storagePersistent);
+export interface ProgressScreenViewProps {
+  profile: LearnerProfile | null;
+  missions: MissionProgress[];
+  achievements: Achievement[];
+  challengeAttempts: ChallengeAttempt[];
+  completedInteractiveChallenges: MissionId[];
+  activeSessions: ActiveSession[];
+  savedExperiments: SavedExperiment[];
+  experimentOverrides: AttentionExperimentOverrides;
+  storagePersistent: boolean;
+  onOpenMission: (missionId: MissionId) => void;
+  onOpenOptionalQuiz: (missionId: MissionId, challengeId?: string | null) => void;
+  onResumeActiveSession: (sessionId: string) => void;
+  onLoadSavedExperiment: (experimentId: string) => Promise<boolean>;
+  onResetExperimentToBaseline: () => void;
+  onDeleteExperiment: (experimentId: string) => void;
+}
 
-  const openMission = useAppStore((s) => s.openMission);
-  const openOptionalQuiz = useAppStore((s) => s.openOptionalQuiz);
-  const resumeActiveSession = useAppStore((s) => s.resumeActiveSession);
-  const loadSavedExperiment = useAppStore((s) => s.loadSavedExperiment);
-  const resetExperimentToBaseline = useAppStore((s) => s.resetExperimentToBaseline);
-  const deleteExperiment = useAppStore((s) => s.deleteExperiment);
-
+export function ProgressScreenView({
+  profile,
+  missions,
+  achievements,
+  challengeAttempts,
+  completedInteractiveChallenges,
+  activeSessions,
+  savedExperiments,
+  experimentOverrides,
+  storagePersistent,
+  onOpenMission,
+  onOpenOptionalQuiz,
+  onResumeActiveSession,
+  onLoadSavedExperiment,
+  onResetExperimentToBaseline,
+  onDeleteExperiment,
+}: ProgressScreenViewProps) {
   const [experimentNotice, setExperimentNotice] = useState<string | null>(null);
 
   const progressMap = new Map(missions.map((m) => [m.missionId, m]));
@@ -107,6 +150,9 @@ export function ProgressScreen() {
   const assessedSummaries = missionMasterySummaries.filter(
     (entry) => entry.summary.assessmentStatus !== "not_attempted"
   );
+  const masteredSummaries = missionMasterySummaries.filter(
+    (entry) => entry.summary.assessmentStatus === "mastered"
+  );
   const averageAssessedMastery =
     assessedSummaries.length > 0
       ? Math.round(
@@ -118,13 +164,21 @@ export function ProgressScreen() {
   // Weak concepts strictly from voluntarily attempted missed questions
   const weakConcepts = extractWeakConcepts(challengeAttempts);
 
+  // Explicit 4-state dashboard classification so unassessed != mastered and unassessed != weak
+  const dashboardAssessment = resolveDashboardAssessmentState({
+    assessedMissionCount: assessedSummaries.length,
+    masteredMissionCount: masteredSummaries.length,
+    totalMissions: MISSIONS.length,
+    weakConceptCount: weakConcepts.length,
+  });
+
   // Unfinished sessions eligible for resumption (most recently updated first)
   const resumableSessions = [...activeSessions]
     .filter((s) => s.status !== "completed")
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
   const handleLoadExperiment = async (experimentId: string, name: string) => {
-    const ok = await loadSavedExperiment(experimentId);
+    const ok = await onLoadSavedExperiment(experimentId);
     if (!ok) {
       setExperimentNotice(`Could not load "${name}".`);
     }
@@ -139,8 +193,8 @@ export function ProgressScreen() {
             Learning Dashboard
           </h1>
           <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            Learn at your own pace. Mission completion and optional knowledge checks are tracked
-            independently.
+            Learn at your own pace. Room exploration achievements and optional knowledge mastery are
+            tracked independently.
           </p>
           <p className="mt-1.5 text-xs text-[var(--text-muted)]">
             Local Learner ID:{" "}
@@ -200,21 +254,21 @@ export function ProgressScreen() {
         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
           <p className="text-xs text-[var(--text-muted)]">Optional Quiz Mastery</p>
           <p className="mt-2 font-mono text-2xl font-semibold text-[var(--text-primary)] tabular-nums">
-            {averageAssessedMastery !== null ? `${averageAssessedMastery}%` : "Not Assessed"}
+            {averageAssessedMastery !== null ? `${averageAssessedMastery}%` : "Not assessed"}
           </p>
           <p className="mt-1 text-xs text-[var(--text-secondary)]">
             {assessedSummaries.length} assessed · {MISSIONS.length - assessedSummaries.length} not
-            attempted
+            assessed
           </p>
         </div>
 
         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
-          <p className="text-xs text-[var(--text-muted)]">Achievements</p>
+          <p className="text-xs text-[var(--text-muted)]">Exploration Achievements</p>
           <p className="mt-2 font-mono text-2xl font-semibold text-[var(--text-primary)] tabular-nums">
             {achievements.length} / {ACHIEVEMENTS.length}
           </p>
           <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            Milestone rewards across all 10 chambers
+            Earned by completing lab chambers
           </p>
         </div>
       </section>
@@ -245,7 +299,7 @@ export function ProgressScreen() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => void resumeActiveSession(session.sessionId)}
+                    onClick={() => onResumeActiveSession(session.sessionId)}
                     className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90"
                   >
                     <Play className="h-3.5 w-3.5" aria-hidden="true" />
@@ -265,7 +319,8 @@ export function ProgressScreen() {
             Mission Completion &amp; Optional Knowledge Checks
           </h2>
           <p className="text-xs text-[var(--text-muted)]">
-            Skipping a quiz never blocks progression or counts as weak mastery.
+            Mastery requires ≥80% (4 of 5) on an optional quiz. Skipping a quiz never blocks
+            progression or counts as weak mastery.
           </p>
         </div>
 
@@ -277,7 +332,7 @@ export function ProgressScreen() {
                 <th className="px-4 py-3 font-medium">Exploration Status</th>
                 <th className="px-4 py-3 font-medium">Lab Challenge</th>
                 <th className="px-4 py-3 font-medium">Optional Knowledge Check</th>
-                <th className="px-4 py-3 font-medium">Best Quiz</th>
+                <th className="px-4 py-3 font-medium">Best / Latest</th>
                 <th className="px-4 py-3 text-right font-medium">Actions</th>
               </tr>
             </thead>
@@ -324,15 +379,27 @@ export function ProgressScreen() {
                       {assessmentBadge.label}
                     </td>
                     <td className="px-4 py-3.5 font-mono text-xs text-[var(--text-secondary)] tabular-nums">
-                      {summary.assessmentStatus === "not_attempted"
-                        ? "—"
-                        : `${summary.solvedUniqueCount} / ${summary.totalChallenges}`}
+                      {summary.assessmentStatus === "not_attempted" ? (
+                        "—"
+                      ) : (
+                        <div className="space-y-0.5">
+                          <div className="text-[var(--text-primary)]">
+                            Best {summary.solvedUniqueCount}/{summary.totalChallenges} (
+                            {summary.masteryPercent}%)
+                          </div>
+                          <div className="text-[11px] text-[var(--text-muted)]">
+                            Latest {summary.latestSolvedUniqueCount}/{summary.totalChallenges} (
+                            {summary.latestMasteryPercent}%) · {summary.totalAttemptsCount}{" "}
+                            {summary.totalAttemptsCount === 1 ? "try" : "tries"}
+                          </div>
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3.5 text-right">
                       <div className="inline-flex items-center gap-3">
                         <button
                           type="button"
-                          onClick={() => void openOptionalQuiz(mission.missionId)}
+                          onClick={() => onOpenOptionalQuiz(mission.missionId)}
                           className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-[var(--accent-cyan)] hover:underline"
                         >
                           <ClipboardCheck className="h-3.5 w-3.5" aria-hidden="true" />
@@ -340,7 +407,7 @@ export function ProgressScreen() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => void openMission(mission.missionId)}
+                          onClick={() => onOpenMission(mission.missionId)}
                           className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-[var(--accent-primary)] hover:underline"
                         >
                           Explore
@@ -356,71 +423,89 @@ export function ProgressScreen() {
         </div>
       </section>
 
-      {/* Weak Concepts & Review Mistakes (Strictly Voluntary Attempted Wrong Answers) */}
-      <section className="mt-10" aria-label="Weak concepts and review mistakes">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-lg font-semibold text-[var(--text-primary)]">
-            Weak Concepts &amp; Review Mistakes ({weakConcepts.length})
-          </h2>
+      {/* Concept Assessment & Review (Explicit 4-State Handling: Not assessed / Assessment available / Concepts to revisit / Mastered) */}
+      <section className="mt-10" aria-label="Concept assessment and review">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+              Concept Assessment &amp; Weak Concepts
+            </h2>
+            <span
+              className={`rounded-md border px-2.5 py-0.5 font-mono text-xs font-medium ${dashboardStateBadgeStyle(
+                dashboardAssessment.state
+              )}`}
+            >
+              {dashboardAssessment.state === "Concepts to revisit"
+                ? `${dashboardAssessment.state} (${weakConcepts.length})`
+                : dashboardAssessment.state}
+            </span>
+          </div>
           <p className="text-xs text-[var(--text-muted)]">
-            Tracks only voluntarily attempted questions that missed on their most recent try.
+            Diagnostic feedback comes exclusively from voluntary optional knowledge checks.
           </p>
         </div>
 
         {weakConcepts.length === 0 ? (
           <div className="mt-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 text-sm text-[var(--text-secondary)]">
-            No missed concepts to review right now. Unattempted optional quizzes are never flagged
-            as weak concepts.
+            {dashboardAssessment.detail}
           </div>
         ) : (
-          <div className="mt-4 grid gap-3 md:grid-cols-2">
-            {weakConcepts.map((item) => (
-              <div
-                key={item.challenge.challengeId}
-                className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--accent-amber)]/35 bg-[var(--bg-surface)] p-4"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-mono font-semibold text-[var(--accent-amber)]">
-                      {item.challenge.missionId} · {item.challenge.concept}
-                    </span>
-                    <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                      {item.attemptCount} {item.attemptCount === 1 ? "attempt" : "attempts"}
-                    </span>
+          <div className="mt-4 space-y-3">
+            <p className="text-xs text-[var(--text-secondary)]">{dashboardAssessment.detail}</p>
+            <div className="grid gap-3 md:grid-cols-2">
+              {weakConcepts.map((item) => (
+                <div
+                  key={item.challenge.challengeId}
+                  className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--accent-amber)]/35 bg-[var(--bg-surface)] p-4"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-mono font-semibold text-[var(--accent-amber)]">
+                        {item.challenge.missionId} · {item.challenge.concept}
+                      </span>
+                      <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                        {item.attemptCount} {item.attemptCount === 1 ? "attempt" : "attempts"}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-sm font-medium text-[var(--text-primary)]">
+                      {item.challenge.question}
+                    </p>
+                    <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+                      {item.challenge.explanation}
+                    </p>
                   </div>
-                  <p className="mt-2 text-sm font-medium text-[var(--text-primary)]">
-                    {item.challenge.question}
-                  </p>
-                  <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
-                    {item.challenge.explanation}
-                  </p>
-                </div>
 
-                <div className="flex items-center justify-end border-t border-[var(--border-subtle)] pt-3">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void openOptionalQuiz(item.challenge.missionId, item.challenge.challengeId)
-                    }
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--accent-cyan)]/50 bg-[var(--accent-cyan)]/10 px-3 py-1.5 text-xs font-semibold text-[var(--accent-cyan)] hover:bg-[var(--accent-cyan)]/20"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                    Retry Question
-                  </button>
+                  <div className="flex items-center justify-end border-t border-[var(--border-subtle)] pt-3">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenOptionalQuiz(item.challenge.missionId, item.challenge.challengeId)
+                      }
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--accent-cyan)]/50 bg-[var(--accent-cyan)]/10 px-3 py-1.5 text-xs font-semibold text-[var(--accent-cyan)] hover:bg-[var(--accent-cyan)]/20"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      Retry Question
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         )}
       </section>
 
-      {/* Achievements & Saved Experiments / Challenge History */}
+      {/* Exploration Achievements & Saved Experiments / Challenge History */}
       <div className="mt-10 grid gap-8 lg:grid-cols-2">
-        {/* Achievements */}
+        {/* Exploration Achievements */}
         <section>
-          <h2 className="text-lg font-semibold text-[var(--text-primary)]">
-            Achievements ({achievements.length}/{ACHIEVEMENTS.length})
-          </h2>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+              Exploration Achievements ({achievements.length}/{ACHIEVEMENTS.length})
+            </h2>
+            <p className="text-[11px] text-[var(--text-muted)]">
+              Rewarding chamber exploration · Separate from quiz mastery
+            </p>
+          </div>
           <div className="mt-4 space-y-2.5">
             {ACHIEVEMENTS.map((ach) => {
               const unlockedRec = unlockedMap.get(ach.achievementId);
@@ -450,11 +535,10 @@ export function ProgressScreen() {
                     <p className="mt-1 text-xs text-[var(--text-secondary)]">
                       {ach.description}
                     </p>
-                    {unlockedRec && (
-                      <p className="mt-1 font-mono text-[11px] text-[var(--text-muted)]">
-                        Unlocked {formatTimestamp(unlockedRec.unlockedAt)}
-                      </p>
-                    )}
+                    <p className="mt-1 font-mono text-[11px] text-[var(--text-muted)]">
+                      Condition: {ach.unlockCondition}
+                      {unlockedRec ? ` · Unlocked ${formatTimestamp(unlockedRec.unlockedAt)}` : ""}
+                    </p>
                   </div>
                   <span
                     className={`shrink-0 font-mono text-xs ${
@@ -479,7 +563,7 @@ export function ProgressScreen() {
               {experimentOverrides.enabled && (
                 <button
                   type="button"
-                  onClick={() => void resetExperimentToBaseline()}
+                  onClick={() => onResetExperimentToBaseline()}
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--accent-amber)]/45 bg-[var(--accent-amber)]/10 px-2.5 py-1 text-xs font-medium text-[var(--accent-amber)] hover:bg-[var(--accent-amber)]/18"
                 >
                   <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -559,7 +643,7 @@ export function ProgressScreen() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => void deleteExperiment(exp.experimentId)}
+                          onClick={() => onDeleteExperiment(exp.experimentId)}
                           aria-label={`Delete experiment ${exp.experimentName}`}
                           className="cursor-pointer rounded-md p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--accent-red)]"
                         >
@@ -620,7 +704,7 @@ export function ProgressScreen() {
                             <button
                               type="button"
                               onClick={() =>
-                                void openOptionalQuiz(attempt.missionId, attempt.challengeId)
+                                onOpenOptionalQuiz(attempt.missionId, attempt.challengeId)
                               }
                               className="cursor-pointer font-medium text-[var(--accent-cyan)] hover:underline"
                             >
@@ -637,5 +721,44 @@ export function ProgressScreen() {
         </section>
       </div>
     </main>
+  );
+}
+
+export function ProgressScreen() {
+  const profile = useAppStore((s) => s.profile);
+  const missions = useAppStore((s) => s.missions);
+  const achievements = useAppStore((s) => s.achievements);
+  const challengeAttempts = useAppStore((s) => s.challengeAttempts);
+  const completedInteractiveChallenges = useAppStore((s) => s.completedInteractiveChallenges);
+  const activeSessions = useAppStore((s) => s.activeSessions);
+  const savedExperiments = useAppStore((s) => s.savedExperiments);
+  const experimentOverrides = useAppStore((s) => s.experimentOverrides);
+  const storagePersistent = useAppStore((s) => s.storagePersistent);
+
+  const openMission = useAppStore((s) => s.openMission);
+  const openOptionalQuiz = useAppStore((s) => s.openOptionalQuiz);
+  const resumeActiveSession = useAppStore((s) => s.resumeActiveSession);
+  const loadSavedExperiment = useAppStore((s) => s.loadSavedExperiment);
+  const resetExperimentToBaseline = useAppStore((s) => s.resetExperimentToBaseline);
+  const deleteExperiment = useAppStore((s) => s.deleteExperiment);
+
+  return (
+    <ProgressScreenView
+      profile={profile}
+      missions={missions}
+      achievements={achievements}
+      challengeAttempts={challengeAttempts}
+      completedInteractiveChallenges={completedInteractiveChallenges}
+      activeSessions={activeSessions}
+      savedExperiments={savedExperiments}
+      experimentOverrides={experimentOverrides}
+      storagePersistent={storagePersistent}
+      onOpenMission={(id) => void openMission(id)}
+      onOpenOptionalQuiz={(id, cid) => void openOptionalQuiz(id, cid ?? null)}
+      onResumeActiveSession={(sid) => void resumeActiveSession(sid)}
+      onLoadSavedExperiment={(eid) => loadSavedExperiment(eid)}
+      onResetExperimentToBaseline={() => void resetExperimentToBaseline()}
+      onDeleteExperiment={(eid) => void deleteExperiment(eid)}
+    />
   );
 }

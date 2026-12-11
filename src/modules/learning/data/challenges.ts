@@ -1,7 +1,9 @@
 import { ChallengeDefinition, ChallengeId, MissionId } from "../../shared/types";
 
 /**
- * 40 Concept-Authentic Optional Knowledge Check Questions (4 per mission, M01–M10).
+ * 50 Concept-Authentic Optional Knowledge Check Questions (5 per mission, M01–M10).
+ * Each question carries equal weight (20 XP; 100 XP total per mission), making
+ * 4/5 = 80% the exact Demonstrated Knowledge Mastery boundary (3/5 = 60% Practiced).
  * Covers: multiple_choice, multiple_select, drag_drop, numerical, prediction,
  * matrix_inspection, and debugging — validated against live computation results where applicable.
  */
@@ -29,7 +31,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 0,
     explanation:
       "Subword BPE keeps vocabulary size compact (128 entries in this educational model) while composing uncommon words from reusable subword pieces instead of collapsing everything to <UNK>.",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M01_Q2",
@@ -48,7 +50,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 5,
     explanation:
       "The educational BPE tokenizer (edu-bpe-1.0) deterministically merges character pairs into a sequence of S token IDs (e.g., 5 tokens for 'The pizza is delicious.').",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M01_Q3",
@@ -70,7 +72,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: [0, 1, 2],
     explanation:
       "edu-bpe-1.0 preserves leading spaces, tracks exact UTF-16 offsets, and reserves IDs 0–3 for PAD/UNK/BOS/EOS. It intentionally uses a transparent 128-entry educational table—not a production GPT tokenizer.",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M01_Q4",
@@ -97,7 +99,29 @@ export const CHALLENGES: ChallengeDefinition[] = [
     ],
     explanation:
       "BPE starts from individual characters, repeatedly applies ranked merge rules until no rule matches, then maps the merged symbols to vocabulary IDs with exact UTF-16 offsets.",
-    maxScore: 25,
+    maxScore: 20,
+  },
+  {
+    challengeId: "M01_Q5",
+    missionId: "M01",
+    concept: "Unknown Character Handling (<UNK>)",
+    type: "debugging",
+    question:
+      "What happens when the educational BPE tokenizer (edu-bpe-1.0) encounters a character outside its 128-entry vocabulary, such as an emoji?",
+    options: [
+      "It maps the unseen character to <UNK> (ID 1) and increments unknownTokenCount without crashing",
+      "It deletes the entire sentence and returns an empty token list",
+      "It dynamically expands the vocabulary to 129 entries at runtime",
+      "It silently replaces the character with <EOS> (ID 3)",
+    ],
+    hints: [
+      "Check the special token reservations (IDs 0–3) in Token Factory.",
+      "ID 1 is reserved specifically for unknown symbols.",
+    ],
+    correctAnswer: 0,
+    explanation:
+      "Unrecognized symbols map cleanly to <UNK> (ID 1) and increment unknownTokenCount while keeping the vocabulary fixed at V = 128 entries.",
+    maxScore: 20,
   },
 
   // ==========================================================================
@@ -123,7 +147,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 0,
     explanation:
       "Token embedding lookup is an exact row-index operation: token ID t selects row E_token[t] ∈ R^8 from the [128, 8] embedding table.",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M02_Q2",
@@ -141,7 +165,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 8,
     explanation:
       "Every token representation in this miniature Transformer has model dimension D = 8 (d0 through d7).",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M02_Q3",
@@ -163,7 +187,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 0,
     explanation:
       "Cosine similarity is mathematically exact for these 8D vectors, but because the weights are untrained (initialized deterministically with Seed 42), it measures numerical vector alignment rather than learned semantics.",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M02_Q4",
@@ -181,7 +205,28 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 1.0,
     explanation:
       "Any non-zero vector compared to itself has angle 0°, so its cosine similarity is exactly +1.00.",
-    maxScore: 25,
+    maxScore: 20,
+  },
+  {
+    challengeId: "M02_Q5",
+    missionId: "M02",
+    concept: "Embedding Table Parameter Count",
+    type: "multiple_choice",
+    question:
+      "With vocabulary size V = 128 and embedding dimension D = 8, how many scalar parameters belong to the token embedding matrix E_token?",
+    options: [
+      "1,024 parameters (128 rows × 8 features per token)",
+      "136 parameters (128 + 8)",
+      "128 parameters (one scalar per vocabulary token)",
+      "64 parameters (8 × 8)",
+    ],
+    hints: [
+      "Multiply the number of rows (V = 128) by the width of each row (D = 8).",
+    ],
+    correctAnswer: 0,
+    explanation:
+      "E_token has shape [128, 8], containing 128 × 8 = 1,024 Float32 parameters out of the model's 4,064 total parameters.",
+    maxScore: 20,
   },
 
   // ==========================================================================
@@ -206,7 +251,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 0,
     explanation:
       "Dot-product attention compares vectors as a set without knowing which came first. Adding learned positional embeddings E_pos[i] injects explicit order information at each index i.",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M03_Q2",
@@ -227,7 +272,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 0,
     explanation:
       "Element-wise addition sums matching coordinates (d0..d7), preserving tensor shape [S, 8] rather than concatenating to 16 dimensions.",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M03_Q3",
@@ -246,7 +291,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 0,
     explanation:
       "Each coordinate of X₀[0] is the exact sum of token #0's embedding coordinate and learned position #0's coordinate.",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M03_Q4",
@@ -267,7 +312,28 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 0,
     explanation:
       "Moving a token to a new index pairs its unchanged E_token row with a new E_pos[i] row, altering X₀ and cascading through attention and final logits.",
-    maxScore: 25,
+    maxScore: 20,
+  },
+  {
+    challengeId: "M03_Q5",
+    missionId: "M03",
+    concept: "Context Window Bound From E_position",
+    type: "multiple_choice",
+    question:
+      "Why does this miniature Transformer enforce a strict maximum sequence length of 16 tokens?",
+    options: [
+      "The learned absolute positional embedding table E_position only has 16 rows ([16, 8]), one for each index 0–15",
+      "JavaScript arrays cannot hold more than 16 numbers",
+      "The tokenizer can only output at most 16 distinct vocabulary IDs",
+      "Attention scores become negative after position 15",
+    ],
+    hints: [
+      "Look at the shape of E_position in Position Laboratory: [16, 8].",
+    ],
+    correctAnswer: 0,
+    explanation:
+      "Learned absolute positional embeddings allocate one row per sequence position (indices 0 through 15), fixing the hard context window limit at maxS = 16.",
+    maxScore: 20,
   },
 
   // ==========================================================================
@@ -292,7 +358,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 0,
     explanation:
       "Dot products grow in variance proportionally to head dimension d_h. Dividing by √d_h keeps scores well-scaled before softmax.",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M04_Q2",
@@ -311,7 +377,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 0.6766,
     explanation:
       "In causal attention, token #1 can attend only to positions 0 and 1. Softmax over the two unmasked scaled scores produces the exact live weight on position #0.",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M04_Q3",
@@ -337,7 +403,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     ],
     explanation:
       "Self-attention projects Q/K/V, computes scaled dot-product compatibility scores with causal masking, normalizes via softmax, and aggregates Value vectors using those weights.",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M04_Q4",
@@ -358,7 +424,28 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 0,
     explanation:
       "Increasing Query scale amplifies differences between unmasked Q·K scores, sharpening the softmax distribution while future positions remain strictly 0 and baseline parameters stay isolated.",
-    maxScore: 25,
+    maxScore: 20,
+  },
+  {
+    challengeId: "M04_Q5",
+    missionId: "M04",
+    concept: "Query, Key, and Value Roles",
+    type: "multiple_choice",
+    question:
+      "Inside single-head self-attention, which projected vectors actually supply the content blended together using the softmax attention weights?",
+    options: [
+      "The Value (V) vectors—softmax weights act as mixing coefficients over V",
+      "Only the Query (Q) vectors",
+      "Only the raw integer token IDs",
+      "The causal mask matrix M",
+    ],
+    hints: [
+      "Look at the final multiplication in Attention(Q, K, V) = softmax(Q K^T / √d_h + M) · V.",
+    ],
+    correctAnswer: 0,
+    explanation:
+      "Queries and Keys compute compatibility weights via softmax, while the weighted sum A · V blends the Value vectors to produce the contextual head output.",
+    maxScore: 20,
   },
 
   // ==========================================================================
@@ -383,7 +470,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 0,
     explanation:
       "exp(0) = 1, giving future keys positive weight! Only −∞ evaluates to exp(−∞) = 0, guaranteeing zero attention weight and zero future-token leakage.",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M05_Q2",
@@ -402,7 +489,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 3,
     explanation:
       "At query index i = 1, positions 0 and 1 are allowed (mask 0) and all remaining S − 2 future positions receive −∞ (3 blocked tokens for a 5-token sentence).",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M05_Q3",
@@ -423,7 +510,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: [0, 1, 2],
     explanation:
       "Lower-triangular + diagonal entries (j ≤ i) are 0, strict upper-triangular entries (j > i) are −∞, and row 0 has only one unmasked entry so its weight on j = 0 is always 1.0.",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M05_Q4",
@@ -444,7 +531,28 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 0,
     explanation:
       "Causal masking guarantees prefix invariance: appending future tokens cannot change any earlier token's representations in a decoder-only Transformer.",
-    maxScore: 25,
+    maxScore: 20,
+  },
+  {
+    challengeId: "M05_Q5",
+    missionId: "M05",
+    concept: "Softmax Row Normalization Under Masking",
+    type: "multiple_choice",
+    question:
+      "After applying the causal mask and row-wise softmax to query row i, what must the sum of attention weights across all visible positions j ≤ i equal?",
+    options: [
+      "Exactly 1.0, because all future positions j > i become 0 and softmax normalizes the remaining visible scores",
+      "It shrinks below 1.0 whenever future tokens are masked",
+      "It equals i + 1 for query row i",
+      "It equals 0.5 because half the matrix is masked",
+    ],
+    hints: [
+      "Remember that exp(−∞) = 0 contributes nothing to the softmax denominator.",
+    ],
+    correctAnswer: 0,
+    explanation:
+      "Masked future entries evaluate to exp(−∞) = 0, so softmax distributes 100% of probability mass (sum = 1.0) exclusively across visible positions j ≤ i.",
+    maxScore: 20,
   },
 
   // ==========================================================================
@@ -469,7 +577,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 0,
     explanation:
       "Splitting D = 8 across H = 2 heads gives head dimension d_h = 4, so each head operates on [S, 4] matrices.",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M06_Q2",
@@ -487,7 +595,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 8,
     explanation:
       "Concatenating H = 2 heads of width d_h = 4 restores the full model dimension D = 8.",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M06_Q3",
@@ -508,7 +616,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 0,
     explanation:
       "Without W_O, dimensions d0–d3 and d4–d7 would never interact inside attention. W_O ∈ R^(8×8) combines signals across all heads.",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M06_Q4",
@@ -529,7 +637,28 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 0,
     explanation:
       "Separate projection slices naturally yield distinct numerical attention patterns per head, while linguistic specialization only emerges after training on data.",
-    maxScore: 25,
+    maxScore: 20,
+  },
+  {
+    challengeId: "M06_Q5",
+    missionId: "M06",
+    concept: "Head Ablation Impact",
+    type: "prediction",
+    question:
+      "In Multi-Head Control Room, if you ablate (zero out) Head 0 while keeping Head 1 active, what happens to the concatenated vector and output projection W_O?",
+    options: [
+      "Head 0's 4D slice (d0–d3) becomes zeros while Head 1 (d4–d7) still flows through W_O, shifting the final 8D attention output",
+      "Both heads become zeros and the entire Transformer crashes with NaN",
+      "Head 1 automatically expands from 4D to 8D to replace Head 0",
+      "The final 8D attention output stays bit-for-bit identical",
+    ],
+    hints: [
+      "Try clicking 'Ablate Head 0' in M06 Multi-Head Control Room and watch the L2 delta.",
+    ],
+    correctAnswer: 0,
+    explanation:
+      "Zeroing Head 0 removes its 4D contribution from Concat(O^(0), O^(1)); W_O still projects Head 1's active slice into 8D, producing a measurable shift from baseline.",
+    maxScore: 20,
   },
 
   // ==========================================================================
@@ -559,7 +688,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     ],
     explanation:
       "Pre-LN normalizes before each sub-layer and adds each sub-layer's output directly onto the clean residual stream: X → X₁ → X₂.",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M07_Q2",
@@ -577,7 +706,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 0,
     explanation:
       "Residual 1 adds the unnormalized block input X directly to the Multi-Head Attention output coordinate-by-coordinate.",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M07_Q3",
@@ -598,7 +727,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: [0, 1, 2],
     explanation:
       "LayerNorm operates strictly per token across its D = 8 features (never mixing across tokens), residuals preserve the identity path, and blocks stack sequentially.",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M07_Q4",
@@ -619,7 +748,28 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 0,
     explanation:
       "LayerNorm computes μ and σ² strictly inside each individual token's 8D feature vector, preserving 100% future-token invariance.",
-    maxScore: 25,
+    maxScore: 20,
+  },
+  {
+    challengeId: "M07_Q5",
+    missionId: "M07",
+    concept: "Independent Block Weights Across Layers",
+    type: "multiple_choice",
+    question:
+      "Do Transformer Block 0 and Transformer Block 1 share the same LayerNorm, Attention, and Feed-Forward weights in this architecture?",
+    options: [
+      "No—each of the 2 Transformer blocks has its own independent set of weights (872 parameters per block)",
+      "Yes—Block 1 reuses Block 0's exact weights to save memory",
+      "Only the FFN weights are shared while Attention weights differ",
+      "Block 1 has no weights and only copies Block 0's output",
+    ],
+    hints: [
+      "Recall that the two Transformer blocks account for 1,744 = 2 × 872 distinct parameters.",
+    ],
+    correctAnswer: 0,
+    explanation:
+      "Each Transformer layer maintains its own independent LayerNorm, Q/K/V/O attention, and FFN parameters (872 per block × 2 blocks = 1,744 parameters).",
+    maxScore: 20,
   },
 
   // ==========================================================================
@@ -641,7 +791,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 32,
     explanation:
       "The standard 4× Transformer FFN expansion projects each 8D token vector to F = 32 hidden neurons via W₁ ∈ R^(8×32) + b₁, applies GELU, and compresses back to 8D via W₂ ∈ R^(32×8) + b₂.",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M08_Q2",
@@ -662,7 +812,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 0,
     explanation:
       "Self-attention is the only layer that mixes across sequence positions; the FFN is strictly position-wise, transforming each token's 8D vector independently.",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M08_Q3",
@@ -683,7 +833,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 0,
     explanation:
       "Unlike ReLU's sharp corner at 0, GELU weights inputs smoothly by their Gaussian cumulative probability, gently suppressing negative values without a hard cutoff.",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M08_Q4",
@@ -704,7 +854,28 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 0,
     explanation:
       "Without a non-linear activation like GELU, stacked linear layers collapse into a single linear map and cannot represent non-linear feature interactions.",
-    maxScore: 25,
+    maxScore: 20,
+  },
+  {
+    challengeId: "M08_Q5",
+    missionId: "M08",
+    concept: "FFN Matrix Shapes",
+    type: "multiple_choice",
+    question:
+      "In this model's Feed-Forward Network (D = 8, F = 32), what are the exact weight matrix shapes of the expansion layer W₁ and projection layer W₂?",
+    options: [
+      "W₁ has shape [8, 32] and W₂ has shape [32, 8]",
+      "W₁ has shape [32, 32] and W₂ has shape [8, 8]",
+      "W₁ has shape [8, 128] and W₂ has shape [128, 8]",
+      "W₁ has shape [16, 8] and W₂ has shape [8, 16]",
+    ],
+    hints: [
+      "Multiplying [S, 8] by W₁ must yield [S, 32], and multiplying [S, 32] by W₂ must return [S, 8].",
+    ],
+    correctAnswer: 0,
+    explanation:
+      "Matrix dimensions match inner axes: [S, 8] · [8, 32] → [S, 32] for hidden expansion, followed by [S, 32] · [32, 8] → [S, 8] back to model dimension D = 8.",
+    maxScore: 20,
   },
 
   // ==========================================================================
@@ -729,7 +900,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 0,
     explanation:
       "Vocabulary projection outputs unbounded real-valued logits z ∈ R^128. Softmax exponentiates and normalizes them into a valid probability distribution summing to 1.0.",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M09_Q2",
@@ -747,7 +918,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 1.0,
     explanation:
       "By definition of softmax, probabilities across all V = 128 vocabulary entries are non-negative and sum to exactly 1.000000.",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M09_Q3",
@@ -768,7 +939,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 0,
     explanation:
       "Dividing logits by a smaller T < 1 magnifies gaps between logits, concentrating probability mass onto the top candidates and reducing entropy—without changing raw logits or the argmax rank order.",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M09_Q4",
@@ -789,7 +960,28 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 0,
     explanation:
       "Because of causal masking, only the last token position (S − 1) has attended to the entire prompt, so h_last = FinalLN(H)[S − 1] produces the next-token logits.",
-    maxScore: 25,
+    maxScore: 20,
+  },
+  {
+    challengeId: "M09_Q5",
+    missionId: "M09",
+    concept: "Untrained Prediction Honesty",
+    type: "debugging",
+    question:
+      "Why might this Seed-42 model assign a higher next-token probability to punctuation or an unexpected word after 'The pizza is delicious.'?",
+    options: [
+      "Its 4,064 parameters are deterministically initialized and untrained, so logits demonstrate exact Transformer math rather than trained language statistics",
+      "The softmax equation is inverted in Prediction Terminal",
+      "The model ignores the final LayerNorm output",
+      "Vocabulary projection randomly shuffles token IDs on every run",
+    ],
+    hints: [
+      "Remember the model transparency notice: trained = false, Seed = 42.",
+    ],
+    correctAnswer: 0,
+    explanation:
+      "This miniature Transformer uses deterministic, untrained Seed-42 weights so every numerical step is reproducible and inspectable—fluency requires training on a corpus.",
+    maxScore: 20,
   },
 
   // ==========================================================================
@@ -819,7 +1011,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     ],
     explanation:
       "Autoregressive generation feeds the growing token list through a full forward pass, picks one next token, appends it, and stops on EOS, maxNewTokens, or the 16-token context boundary.",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M10_Q2",
@@ -837,7 +1029,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 16,
     explanation:
       "Because the learned positional embedding matrix has shape [16, 8], the model supports at most 16 tokens total and terminates safely with 'context_limit' when that boundary is reached.",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M10_Q3",
@@ -858,7 +1050,7 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: [0, 1, 2],
     explanation:
       "Generation stops cleanly on 'eos', 'max_tokens', or 'context_limit' (16 tokens)—never on an arbitrary countdown timer.",
-    maxScore: 25,
+    maxScore: 20,
   },
   {
     challengeId: "M10_Q4",
@@ -879,7 +1071,28 @@ export const CHALLENGES: ChallengeDefinition[] = [
     correctAnswer: 0,
     explanation:
       "Without a KV cache, every generated token requires a full causal forward pass over the growing sequence: length 5 → predicts token #6; length 6 → predicts token #7; length 7 → predicts token #8.",
-    maxScore: 25,
+    maxScore: 20,
+  },
+  {
+    challengeId: "M10_Q5",
+    missionId: "M10",
+    concept: "Greedy Decoding vs. Seeded Sampling",
+    type: "multiple_choice",
+    question:
+      "How does greedy decoding differ from temperature sampling when selecting the next token at each generation step?",
+    options: [
+      "Greedy decoding always picks the highest-probability token (breaking ties by lowest ID), whereas sampling draws stochastically using the seeded PRNG over softmax(logits / T)",
+      "Greedy decoding skips the Transformer blocks and picks token ID 0",
+      "Sampling ignores the softmax probabilities and chooses uniformly from 0–127",
+      "Greedy decoding requires a KV cache while sampling does not",
+    ],
+    hints: [
+      "Compare switching between 'Greedy (argmax)' and 'Seeded Sampling' in M10 Generation Simulator.",
+    ],
+    correctAnswer: 0,
+    explanation:
+      "Greedy decoding deterministically selects argmax_v P(v) (lowest ID on ties), while seeded sampling draws from the temperature-scaled softmax distribution using Mulberry32.",
+    maxScore: 20,
   },
 ];
 

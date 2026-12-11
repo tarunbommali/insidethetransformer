@@ -23,7 +23,7 @@ export const MISSIONS: MissionDefinition[] = [
     prerequisites: [],
     achievementId: "A01",
     xpReward: 100,
-    totalChallenges: 4,
+    totalChallenges: 5,
     learningObjectives: [
       "Distinguish human words from subword tokens",
       "Trace deterministic BPE merge steps and vocabulary lookup",
@@ -72,7 +72,7 @@ export const MISSIONS: MissionDefinition[] = [
     prerequisites: ["M01"],
     achievementId: "A02",
     xpReward: 120,
-    totalChallenges: 4,
+    totalChallenges: 5,
     learningObjectives: [
       "Perform matrix row lookup from token IDs",
       "Inspect 8-dimensional embedding vectors and their shape [S, 8]",
@@ -121,7 +121,7 @@ export const MISSIONS: MissionDefinition[] = [
     prerequisites: ["M02"],
     achievementId: "A03",
     xpReward: 120,
-    totalChallenges: 4,
+    totalChallenges: 5,
     learningObjectives: [
       "Explain why self-attention alone is order-agnostic",
       "Add learned absolute positional embeddings element-wise",
@@ -170,7 +170,7 @@ export const MISSIONS: MissionDefinition[] = [
     prerequisites: ["M03"],
     achievementId: "A04",
     xpReward: 180,
-    totalChallenges: 4,
+    totalChallenges: 5,
     learningObjectives: [
       "Compute Query, Key, and Value projections from input representations",
       "Calculate scaled dot-product scores divided by sqrt(d_head)",
@@ -219,7 +219,7 @@ export const MISSIONS: MissionDefinition[] = [
     prerequisites: ["M04"],
     achievementId: "A05",
     xpReward: 140,
-    totalChallenges: 4,
+    totalChallenges: 5,
     learningObjectives: [
       "Explain why decoder-only models cannot attend to future positions",
       "Verify that masking happens strictly before softmax",
@@ -268,7 +268,7 @@ export const MISSIONS: MissionDefinition[] = [
     prerequisites: ["M05"],
     achievementId: "A06",
     xpReward: 150,
-    totalChallenges: 4,
+    totalChallenges: 5,
     learningObjectives: [
       "Split [S, 8] projections into head-major [2, S, 4] tensors",
       "Compare distinct attention distributions across Head 1 and Head 2",
@@ -317,7 +317,7 @@ export const MISSIONS: MissionDefinition[] = [
     prerequisites: ["M06"],
     achievementId: "A07",
     xpReward: 160,
-    totalChallenges: 4,
+    totalChallenges: 5,
     learningObjectives: [
       "Trace Pre-LayerNorm order: LN -> Sublayer -> Residual Addition",
       "Verify population variance and epsilon in LayerNorm",
@@ -365,7 +365,7 @@ export const MISSIONS: MissionDefinition[] = [
     accent: "cyan",
     prerequisites: ["M07"],
     xpReward: 140,
-    totalChallenges: 4,
+    totalChallenges: 5,
     learningObjectives: [
       "Verify 4x expansion from [S, 8] to [S, 32] and projection back to [S, 8]",
       "Inspect non-linear GELU activation on pre-activation values",
@@ -414,7 +414,7 @@ export const MISSIONS: MissionDefinition[] = [
     prerequisites: ["M08"],
     achievementId: "A08",
     xpReward: 160,
-    totalChallenges: 4,
+    totalChallenges: 5,
     learningObjectives: [
       "Distinguish unbounded raw logits from normalized softmax probabilities",
       "Inspect untied vocabulary projection h_last * W_vocab + b_vocab",
@@ -463,7 +463,7 @@ export const MISSIONS: MissionDefinition[] = [
     prerequisites: ["M09"],
     achievementId: "A09",
     xpReward: 200,
-    totalChallenges: 4,
+    totalChallenges: 5,
     learningObjectives: [
       "Trace the autoregressive loop: forward pass -> select token -> append -> repeat",
       "Compare deterministic greedy decoding against seeded temperature sampling",

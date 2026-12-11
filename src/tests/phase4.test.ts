@@ -32,8 +32,8 @@ import { ProgressScreen } from "../screens/ProgressScreen";
 // 1. Challenge Bank Integrity & All 7 Required Question Formats
 // ============================================================================
 
-test("Phase 4: all 10 missions have 4 optional challenges covering all 7 question formats", () => {
-  assert.equal(CHALLENGES.length, 40, "Expected 40 challenges (4 per mission x 10 missions)");
+test("Phase 4: all 10 missions have 5 optional challenges covering all 7 question formats", () => {
+  assert.equal(CHALLENGES.length, 50, "Expected 50 challenges (5 per mission x 10 missions)");
 
   const seenIds = new Set<string>();
   const seenTypes = new Set<ChallengeType>();
@@ -42,10 +42,13 @@ test("Phase 4: all 10 missions have 4 optional challenges covering all 7 questio
     const missionChallenges = getChallengesForMission(mission.missionId);
     assert.equal(
       missionChallenges.length,
-      4,
-      `Mission ${mission.missionId} must have exactly 4 optional challenges`
+      5,
+      `Mission ${mission.missionId} must have exactly 5 optional challenges`
     );
-    assert.equal(mission.totalChallenges, 4);
+    assert.equal(mission.totalChallenges, 5);
+
+    const missionQuizXP = missionChallenges.reduce((sum, ch) => sum + ch.maxScore, 0);
+    assert.equal(missionQuizXP, 100, `Mission ${mission.missionId} quiz XP must equal 100 (5 x 20)`);
 
     for (const ch of missionChallenges) {
       assert.ok(!seenIds.has(ch.challengeId), `Duplicate challengeId: ${ch.challengeId}`);
@@ -54,7 +57,7 @@ test("Phase 4: all 10 missions have 4 optional challenges covering all 7 questio
       assert.ok(ch.question.length > 10, `Question too short on ${ch.challengeId}`);
       assert.ok(ch.explanation.length > 20, `Explanation too short on ${ch.challengeId}`);
       assert.ok(ch.hints.length >= 1, `Expected at least 1 progressive hint on ${ch.challengeId}`);
-      assert.ok(ch.maxScore > 0, `Expected positive maxScore on ${ch.challengeId}`);
+      assert.equal(ch.maxScore, 20, `Expected equal-weight 20 XP on ${ch.challengeId}`);
     }
   }
 
@@ -164,9 +167,10 @@ test("Phase 4: mastery distinguishes unattempted quizzes from attempted and mast
     attemptId: `att_${idx}`,
     missionId: "M04",
     challengeId: id,
+    attemptKind: "quiz",
     answer: 0,
     isCorrect,
-    score: isCorrect ? 25 : 0,
+    score: isCorrect ? 20 : 0,
     hintsUsed: 0,
     timeTakenMs: 1000,
     attemptedAt: `2026-12-11T01:0${idx}:00.000Z`,
@@ -180,26 +184,34 @@ test("Phase 4: mastery distinguishes unattempted quizzes from attempted and mast
   assert.equal(summaryWrong.masteryPercent, 0);
   assert.equal(extractWeakConcepts(oneWrong).length, 1);
 
-  // Retry M04_Q1 correctly -> 25% Discovered, weak concepts cleared
+  // Retry M04_Q1 correctly -> 20% Discovered, weak concepts cleared
   const retriedCorrect = [...oneWrong, mkAttempt("M04_Q1", true, 2)];
   const summaryOne = computeMissionMastery("M04", retriedCorrect);
   assert.equal(summaryOne.assessmentStatus, "attempted");
-  assert.equal(summaryOne.masteryPercent, 25);
+  assert.equal(summaryOne.masteryPercent, 20);
   assert.equal(summaryOne.tier, "Discovered");
   assert.equal(extractWeakConcepts(retriedCorrect).length, 0);
 
-  // 2/4 unique solved -> 50% Practiced
-  const twoSolved = [...retriedCorrect, mkAttempt("M04_Q2", true, 3)];
-  const summaryTwo = computeMissionMastery("M04", twoSolved);
-  assert.equal(summaryTwo.masteryPercent, 50);
-  assert.equal(summaryTwo.tier, "Practiced");
-
-  // 4/4 unique solved -> 100% Mastered
-  const allSolved = [
-    ...twoSolved,
+  // 3/5 unique solved -> 60% Practiced (strictly below 80% mastery threshold)
+  const threeSolved = [
+    ...retriedCorrect,
+    mkAttempt("M04_Q2", true, 3),
     mkAttempt("M04_Q3", true, 4),
-    mkAttempt("M04_Q4", true, 5),
   ];
+  const summaryThree = computeMissionMastery("M04", threeSolved);
+  assert.equal(summaryThree.assessmentStatus, "attempted");
+  assert.equal(summaryThree.masteryPercent, 60);
+  assert.equal(summaryThree.tier, "Practiced");
+
+  // 4/5 unique solved -> exact 80% Mastered boundary!
+  const fourSolved = [...threeSolved, mkAttempt("M04_Q4", true, 5)];
+  const summaryFour = computeMissionMastery("M04", fourSolved);
+  assert.equal(summaryFour.assessmentStatus, "mastered");
+  assert.equal(summaryFour.masteryPercent, 80);
+  assert.equal(summaryFour.tier, "Mastered");
+
+  // 5/5 unique solved -> 100% Mastered
+  const allSolved = [...fourSolved, mkAttempt("M04_Q5", true, 6)];
   const summaryAll = computeMissionMastery("M04", allSolved);
   assert.equal(summaryAll.assessmentStatus, "mastered");
   assert.equal(summaryAll.masteryPercent, 100);
@@ -346,10 +358,10 @@ test("Phase 4: optional quiz attempts enforce zero negative XP, prevent duplicat
   assert.equal(duplicateSolveRes.xpNewlyAwarded, 0, "Retaking solved challenge must award 0 extra XP");
   assert.equal(useAppStore.getState().profile?.totalXP, q1.maxScore);
 
-  // Mission progress mastery updated to 25%, assessmentStatus = "attempted", exploration status NOT forced to completed
+  // Mission progress mastery updated to 20% (1/5), assessmentStatus = "attempted", exploration status NOT forced to completed
   const m01Prog = useAppStore.getState().missions.find((m) => m.missionId === "M01");
   assert.ok(m01Prog);
-  assert.equal(m01Prog.mastery, 25);
+  assert.equal(m01Prog.mastery, 20);
   assert.equal(m01Prog.assessmentStatus, "attempted");
   assert.notEqual(m01Prog.status, "completed");
 });

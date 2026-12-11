@@ -10,7 +10,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LearningDepthSelector } from "../components/controls/LearningDepthSelector";
 import { TechnicalInspector } from "../components/inspector/TechnicalInspector";
 import { InteractiveMissionChallenge } from "../components/learning/InteractiveMissionChallenge";
@@ -99,10 +99,19 @@ export function LaboratoryScreen() {
   const [inputError, setInputError] = useState<string | null>(null);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [challengeOpen, setChallengeOpen] = useState(true);
+  const saveNoticeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setDraftSentence(sentence);
   }, [sentence]);
+
+  useEffect(() => {
+    return () => {
+      if (saveNoticeTimerRef.current !== null) {
+        window.clearTimeout(saveNoticeTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleApplySentence = () => {
     const check = validateSentenceInput(draftSentence, modelConfig.maximumSequenceLength);
@@ -123,7 +132,13 @@ export function LaboratoryScreen() {
     setSaveMessage(
       saved ? "Experiment configuration saved to IndexedDB." : "Could not save experiment."
     );
-    window.setTimeout(() => setSaveMessage(null), 3000);
+    if (saveNoticeTimerRef.current !== null) {
+      window.clearTimeout(saveNoticeTimerRef.current);
+    }
+    saveNoticeTimerRef.current = window.setTimeout(() => {
+      setSaveMessage(null);
+      saveNoticeTimerRef.current = null;
+    }, 3000);
   };
 
   return (
@@ -185,7 +200,7 @@ export function LaboratoryScreen() {
       <main className="flex min-w-0 flex-col">
         {/* Mission Header Bar (subtle emerald completion border when chamber is completed) */}
         <div
-          className={`flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-subtle)] px-6 py-4 transition-colors ${
+          className={`flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-subtle)] px-4 py-4 transition-colors sm:px-6 ${
             isCompleted
               ? "border-t-2 border-t-[var(--accent-green)]/75 bg-[var(--accent-green)]/[0.03]"
               : ""
@@ -289,7 +304,7 @@ export function LaboratoryScreen() {
                 preferences.soundEnabled ? "Mute sound effects" : "Enable sound effects"
               }
               title={preferences.soundEnabled ? "Sound effects on" : "Sound effects muted"}
-              className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
             >
               {preferences.soundEnabled ? (
                 <Volume2 className="h-3.5 w-3.5 text-[var(--accent-cyan)]" aria-hidden="true" />

@@ -12,19 +12,47 @@
 - Zero mandatory quizzes, forced retakes, countdown timers, or negative XP.
 - Zero progression gating by optional quizzes or interactive lab challenges: completing a mission's exploration experience unlocks the next mission (`M01 → M02 → … → M10`).
 - Zero first-attempt or no-hint XP bonuses; hints are always free to use.
+- **Explicit Separation of Exploration vs. Knowledge Mastery**:
+  - **Exploration Achievements (`A01`–`A09`)** reward completing laboratory chambers without claiming technical mastery.
+  - **Demonstrated Knowledge Mastery** is awarded exclusively through voluntary optional knowledge checks reaching **≥ 80% (`4 of 5` unique questions solved correctly)**.
 
 ---
 
-## 2. XP & Deterministic Level Curve
+## 2. Exploration Achievement Condition Mapping (`A01`–`A09`)
 
-### Reward Schedule (Idempotent — Awarded Strictly Once)
+All 9 achievements are categorized as `"exploration"`, carry honest non-mastery titles/descriptions, unlock idempotently once, and award `+75 XP`.
 
-| Activity | XP Reward | Idempotency Rule |
-|---|---|---|
-| Mission exploration completion (`M01`–`M10`) | Mission reward (`+100` to `+200 XP`) | Awarded once on first completion |
-| Optional Knowledge Check question (`M01_Q1`–`M10_Q4`) | `+25 XP` per unique question | Awarded once on first correct solve |
-| Trace-Validated Interactive Lab Challenge (`LAB_M01`–`LAB_M10`) | `+100 XP` per mission | Awarded once on first verified pass |
-| Milestone Achievement Unlock (`A01`–`A09`) | `+75 XP` per achievement | Awarded once on unlock |
+| ID | Category | Title | Exact Unlock Condition | XP |
+|---|---|---|---|---:|
+| `A01` | Exploration | Token Explorer | Complete `M01` (Token Factory) exploration | +75 |
+| `A02` | Exploration | Vector Discoverer | Complete `M02` (Embedding Universe) exploration | +75 |
+| `A03` | Exploration | Position Explorer | Complete `M03` (Position Laboratory) exploration | +75 |
+| `A04` | Exploration | Attention Investigator | Complete `M04` (Attention Arena) exploration | +75 |
+| `A05` | Exploration | Mask Guardian | Complete `M05` (Causal Masking Chamber) exploration | +75 |
+| `A06` | Exploration | Multi-Head Operator | Complete `M06` (Multi-Head Control Room) exploration | +75 |
+| `A07` | Exploration | Transformer Block Explorer | Complete `M07` (Transformer Block Laboratory) exploration | +75 |
+| `A08` | Exploration | Next-Token Predictor | Complete `M09` (Prediction Terminal) exploration | +75 |
+| `A09` | Exploration | Generation Explorer | Complete `M10` (Generation Simulator) exploration | +75 |
+
+*Note: `M08` (Feed-Forward Processing Room) intentionally has no dedicated badge in the 9-achievement catalog (`A01`–`A09`), while still awarding `+140 XP` for mission completion, `+100 XP` for `LAB_M08`, and `+100 XP` across its 5 optional quiz questions.*
+
+---
+
+## 3. XP Schedule, Idempotency Keys & Deterministic Level Curve
+
+### Reward Schedule & Unique Idempotency Keys
+
+Every reward event is guarded by a deterministic key (`buildRewardIdempotencyKey(kind, entityId)`) derived from persisted learner records (`extractAwardedRewardKeys`):
+
+| Activity | XP Reward | Unique Idempotency Key | Backing Persisted Record |
+|---|---:|---|---|
+| Mission exploration completion (`M01`–`M10`) | `+100` to `+200 XP` | `mission:<missionId>` (e.g. `mission:M04`) | `mission_progress.status === "completed"` |
+| Optional Knowledge Check question (`M01_Q1`–`M10_Q5`) | `+20 XP` each (`100 XP`/mission) | `quiz:<challengeId>` (e.g. `quiz:M04_Q2`) | `challenge_attempts` (`attemptKind: "quiz"`, `isCorrect: true`) |
+| Trace-Validated Interactive Lab Challenge (`LAB_M01`–`LAB_M10`) | `+100 XP` per mission | `lab:LAB_<missionId>` (e.g. `lab:LAB_M04`) | `challenge_attempts` (`attemptKind: "lab"`, `isCorrect: true`) |
+| Exploration Achievement (`A01`–`A09`) | `+75 XP` per achievement | `achievement:<achievementId>` (e.g. `achievement:A01`) | `achievements` primary key `achievementId` |
+
+- Quiz retakes, lab re-verifications, mission revisits, and achievement re-evaluations always award `0 XP`.
+- Resetting progress (`resetAllProgress()`) clears all 6 learning stores and re-enables fresh one-time earning from `0 XP`.
 
 ### Level Curve Formula
 
@@ -46,28 +74,42 @@ nextLevelXP = level ** 2 * 100
 
 ---
 
-## 3. Concept Mastery Rubric (Decoupled from Exploration Status)
+## 4. Concept Mastery Rubric (5 Equal-Weight Questions, Exact 80% Boundary)
 
-Mission exploration status (`Locked`, `Available`, `In Progress`, `Completed`) and voluntary knowledge assessment status are stored and presented independently:
+Each mission contains **5 equal-weight optional knowledge check questions** (`50` questions total across `M01`–`M10`, `20 XP` each):
 
-| Assessment Status (`assessmentStatus`) | Learner-Facing Label | Scoring Criteria |
+```ts
+masteryPercent = Math.round((solvedUniqueCount / 5) * 100)
+```
+
+| Unique Correct (`of 5`) | `masteryPercent` | `assessmentStatus` | Mission Label | Tier |
+|---:|---:|---|---|---|
+| Unattempted (`0` attempts) | `0%` (displayed as `—`) | `not_attempted` | **Not Assessed** | Not Assessed |
+| `0 / 5` (attempted) | `0%` | `attempted` | **Practiced** | Discovered |
+| `1 / 5` | `20%` | `attempted` | **Practiced** | Discovered |
+| `2 / 5` | `40%` | `attempted` | **Practiced** | Discovered |
+| `3 / 5` | `60%` | `attempted` | **Practiced** | Practiced |
+| **`4 / 5`** | **`80%`** | **`mastered`** | **Mastered** | **Mastered** |
+| **`5 / 5`** | **`100%`** | **`mastered`** | **Mastered** | **Mastered** |
+
+### Learning Dashboard 4-State Assessment Handling
+
+| Learner State | Dashboard Badge | Behavior |
 |---|---|---|
-| `not_attempted` | **Not Assessed** | 0 voluntary quiz attempts. Never treated as failed or weak understanding. |
-| `attempted` | **Practiced** | ≥ 1 voluntary quiz attempt with best unique-question mastery `< 80%` (0–2 of 4 solved). |
-| `mastered` | **Mastered** | Best unique-question mastery `>= 80%` (≥ 3 of 4 unique quiz questions solved correctly). |
-
-- Unlimited retakes are supported with zero penalties.
-- Weak Concepts tracks **only** voluntarily attempted quiz questions whose most recent attempt was incorrect and clears immediately once solved correctly.
+| No optional quiz attempted (`assessed === 0`) | **Not assessed** | Explicitly states unassessed concepts are neither weak nor mastered — never implies mastery. |
+| At least one attempted question missed on latest try (`weakConcepts > 0`) | **Concepts to revisit (`N`)** | Lists missed concepts with explanations and zero-penalty **Retry Question** actions. |
+| Some missions assessed (`> 0`) and `0` missed concepts remaining (not all 10 mastered) | **Assessment available** | Confirms no missed concepts among assessed missions while noting remaining optional quizzes are unassessed. |
+| All 10 missions assessed & mastered (`>= 80%`) with `0` missed concepts | **Mastered** | Confirms full demonstrated knowledge mastery across all 10 missions. |
 
 ---
 
-## 4. Trace-Validated Interactive Lab Challenges (`LAB_M01`–`LAB_M10`)
+## 5. Trace-Validated Interactive Lab Challenges (`LAB_M01`–`LAB_M10`)
 
 Static challenge definitions live in `src/modules/learning/engine/interactiveChallengeEngine.ts` (executable validator functions are never persisted to IndexedDB). Every validator filters `OperationTrace[]` strictly by `operationType`, `blockIndex`, and `stage` metadata — never by hardcoded array indices.
 
 ---
 
-## 5. IndexedDB Persistence (`inside_transformer_db`, `DB_VERSION = 2`)
+## 6. IndexedDB Persistence (`inside_transformer_db`, `DB_VERSION = 2`)
 
 Six object stores (no duplicate stores created):
 

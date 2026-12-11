@@ -104,7 +104,7 @@ export function MultiHeadControl3D({
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
-    const { envTexture } = attachStudioEnvironmentAndLights(scene, renderer, 0x0b0f18, 0.024);
+    const { envTarget } = attachStudioEnvironmentAndLights(scene, renderer, 0x0b0f18, 0.024);
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
 
     // Precision grid floor
@@ -260,7 +260,7 @@ export function MultiHeadControl3D({
     scene.add(dynamicGroup);
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = !isSoftwareGl;
+    controls.enableDamping = !isSoftwareGl && !stateRef.current.reducedMotion;
     controls.dampingFactor = 0.07;
     controls.minDistance = 4.5;
     controls.maxDistance = 16;
@@ -474,13 +474,19 @@ export function MultiHeadControl3D({
         woPrism.rotation.y = -elapsed * 0.65;
       }
 
+      controls.enableDamping = !isSoftwareGl && !s.reducedMotion;
       controls.update();
       renderer.render(scene, camera);
 
       if (isSoftwareGl) {
-        scheduleAfterDraw(renderer, tick, (id) => {
-          timerId = id;
-        });
+        scheduleAfterDraw(
+          renderer,
+          tick,
+          (id) => {
+            timerId = id;
+          },
+          () => disposed
+        );
       } else {
         rafId = window.requestAnimationFrame(tick);
       }
@@ -498,7 +504,7 @@ export function MultiHeadControl3D({
       renderer.domElement.removeEventListener("webglcontextlost", onLost);
       controls.dispose();
       disposeObjectHierarchy(scene);
-      envTexture.dispose();
+      envTarget.dispose();
       floorTex.dispose();
       renderer.dispose();
     };

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LearningDepthSelector } from "../components/controls/LearningDepthSelector";
 import { AppPreferences } from "../modules/shared/types";
 import { useAppStore } from "../modules/state/appStore";
@@ -16,10 +16,25 @@ export function SettingsScreen() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmClearExp, setConfirmClearExp] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const feedbackTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current !== null) {
+        window.clearTimeout(feedbackTimerRef.current);
+      }
+    };
+  }, []);
 
   const showNotice = (msg: string) => {
     setFeedback(msg);
-    window.setTimeout(() => setFeedback(null), 3000);
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+    }
+    feedbackTimerRef.current = window.setTimeout(() => {
+      setFeedback(null);
+      feedbackTimerRef.current = null;
+    }, 3000);
   };
 
   return (

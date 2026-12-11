@@ -203,7 +203,9 @@ export function MissionHub3D({
 
     // Studio environment map via RoomEnvironment on all devices
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const envTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
+    const roomEnv = new RoomEnvironment();
+    const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
+    roomEnv.dispose();
     scene.environment = envTarget.texture;
     pmremGenerator.dispose();
 
@@ -649,6 +651,7 @@ export function MissionHub3D({
         }
 
         syncChamberAppearance(activeHovered);
+        controls.enableDamping = !isSoftwareGl && !reducedMotionRef.current;
         controls.update();
         renderer.render(scene, camera);
 

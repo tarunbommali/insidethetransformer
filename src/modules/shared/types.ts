@@ -441,10 +441,14 @@ export interface MissionDefinition {
   steps: LessonStep[];
 }
 
+export type AchievementCategory = "exploration";
+
 export interface AchievementDefinition {
   achievementId: AchievementId;
+  category: AchievementCategory;
   title: string;
   description: string;
+  unlockCondition: string;
   missionId?: MissionId;
   xpAwarded: number;
 }
@@ -493,6 +497,14 @@ export interface ChallengeDefinition {
 export type AssessmentStatus = "not_attempted" | "attempted" | "mastered";
 
 export type MasteryTier = "Not Assessed" | "Discovered" | "Practiced" | "Mastered";
+
+export type DashboardAssessmentState =
+  | "Not assessed"
+  | "Assessment available"
+  | "Concepts to revisit"
+  | "Mastered";
+
+export type RewardEventKind = "mission" | "quiz" | "lab" | "achievement";
 
 // ----------------------------------------------------------------------------
 // Persistence Contracts (DBD §5, API-D §18 — 6 IndexedDB stores + localStorage)

@@ -54,13 +54,15 @@ export function attachStudioEnvironmentAndLights(
   renderer: THREE.WebGLRenderer,
   bgColorHex = 0x0b0f18,
   fogDensity = 0.032
-): { envTexture: THREE.Texture } {
+): { envTexture: THREE.Texture; envTarget: THREE.WebGLRenderTarget } {
   scene.background = new THREE.Color(bgColorHex);
   scene.fog = new THREE.FogExp2(bgColorHex, fogDensity);
 
   const pmremGenerator = new THREE.PMREMGenerator(renderer);
-  const envTexture = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environment = envTexture;
+  const roomEnv = new RoomEnvironment();
+  const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
+  roomEnv.dispose();
+  scene.environment = envTarget.texture;
   pmremGenerator.dispose();
 
   // Warm key directional light + cool sky/ground HemisphereLight + crisp rim backlight
@@ -85,7 +87,7 @@ export function attachStudioEnvironmentAndLights(
   rimLight.position.set(-9, 6, -10);
   scene.add(rimLight);
 
-  return { envTexture };
+  return { envTexture: envTarget.texture, envTarget };
 }
 
 /**
@@ -94,19 +96,26 @@ export function attachStudioEnvironmentAndLights(
 export function scheduleAfterDraw(
   renderer: THREE.WebGLRenderer,
   cb: () => void,
-  registerTimer: (id: number) => void
+  registerTimer: (id: number) => void,
+  isDisposed?: () => boolean
 ): void {
   const gl = renderer.getContext();
   if (typeof WebGL2RenderingContext !== "undefined" && gl instanceof WebGL2RenderingContext) {
     const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     gl.flush();
     const poll = () => {
+      if (isDisposed?.()) {
+        if (sync) gl.deleteSync(sync);
+        return;
+      }
       const status = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
       if (status === gl.UNSIGNALED) {
         registerTimer(window.setTimeout(poll, 5));
       } else {
         if (sync) gl.deleteSync(sync);
-        registerTimer(window.setTimeout(cb, 80));
+        if (!isDisposed?.()) {
+          registerTimer(window.setTimeout(cb, 80));
+        }
       }
     };
     registerTimer(window.setTimeout(poll, 5));

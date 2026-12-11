@@ -19,8 +19,11 @@ import {
   validateInteractiveLabChallenge,
 } from "../modules/learning/engine/interactiveChallengeEngine";
 import {
+  buildRewardIdempotencyKey,
   computeLearnerLevel,
+  extractAwardedRewardKeys,
   formatAssessmentStatusLabel,
+  resolveDashboardAssessmentState,
 } from "../modules/learning/engine/learningEngine";
 import {
   AttentionExperimentOverrides,
@@ -36,7 +39,7 @@ import { loadPreferences, savePreferences } from "../modules/storage/preferences
 import { DetailedForwardPassOutput, MiniatureTransformerEngine } from "../modules/transformer/engine";
 import { DetailedTokenizerOutput, tokenizeText } from "../modules/transformer/tokenizer/bpeTokenizer";
 import { resolveChamberVisualState } from "../modules/visualization/world/MissionHub3D";
-import { ProgressScreen } from "../screens/ProgressScreen";
+import { ProgressScreen, ProgressScreenView } from "../screens/ProgressScreen";
 
 // Lightweight Node window.localStorage polyfill with clean teardown
 function installMockLocalStorage() {
@@ -602,7 +605,7 @@ test("Phase 4 IndexedDB Persistence: full CRUD across all 6 stores survives simu
   await useAppStore.getState().bootstrap(true);
   assert.equal(useAppStore.getState().storagePersistent, true);
 
-  // 1. Open M01, complete M01 (+100 mission +75 achievement A01 = 175 XP), solve quiz Q1 (+25 XP = 200 XP)
+  // 1. Open M01, complete M01 (+100 mission +75 achievement A01 = 175 XP), solve quiz Q1 (+20 XP = 195 XP)
   await useAppStore.getState().openMission("M01");
   await useAppStore.getState().runSentenceComputation("The dog ran.");
   await useAppStore.getState().completeMission("M01");
@@ -613,7 +616,7 @@ test("Phase 4 IndexedDB Persistence: full CRUD across all 6 stores survives simu
     answer: m01Quiz.correctAnswer,
   });
 
-  // 2. Complete Interactive Lab Challenge LAB_M04 (+100 XP = 300 XP) — persisted to challenge_attempts!
+  // 2. Complete Interactive Lab Challenge LAB_M04 (+100 XP = 295 XP) — persisted to challenge_attempts!
   const labFirst = await useAppStore.getState().completeInteractiveChallenge("M04", 100);
   assert.equal(labFirst.newlyCompleted, true);
   assert.equal(labFirst.xpAwarded, 100);
@@ -634,7 +637,18 @@ test("Phase 4 IndexedDB Persistence: full CRUD across all 6 stores survives simu
   assert.equal(savedExpOk, true);
 
   const expectedXP = useAppStore.getState().profile?.totalXP ?? 0;
-  assert.equal(expectedXP, 300);
+  assert.equal(expectedXP, 295);
+
+  // Verify idempotency keys across all 4 reward streams before reload
+  const preReloadKeys = extractAwardedRewardKeys({
+    missions: useAppStore.getState().missions,
+    challengeAttempts: useAppStore.getState().challengeAttempts,
+    achievements: useAppStore.getState().achievements,
+  });
+  assert.equal(preReloadKeys.has(buildRewardIdempotencyKey("mission", "M01")), true);
+  assert.equal(preReloadKeys.has(buildRewardIdempotencyKey("achievement", "A01")), true);
+  assert.equal(preReloadKeys.has(buildRewardIdempotencyKey("quiz", "M01_Q1")), true);
+  assert.equal(preReloadKeys.has(buildRewardIdempotencyKey("lab", "LAB_M04")), true);
 
   // 4. Simulate full browser reload: close IDB + wipe memoryFallback + clear Zustand state
   databaseService.close(true);
@@ -653,7 +667,21 @@ test("Phase 4 IndexedDB Persistence: full CRUD across all 6 stores survives simu
   await useAppStore.getState().bootstrap(true);
   const reloaded = useAppStore.getState();
   assert.equal(reloaded.storagePersistent, true);
-  assert.equal(reloaded.profile?.totalXP, 300);
+  assert.equal(reloaded.profile?.totalXP, 295);
+
+  // Post-reload duplicate triggers across all 4 reward types must award strictly 0 XP!
+  const dupMission = await useAppStore.getState().completeMission("M01");
+  assert.equal(dupMission.xpAwarded, 0);
+  assert.equal(dupMission.unlockedAchievements.length, 0);
+  const dupQuiz = await useAppStore.getState().submitChallengeAttempt({
+    missionId: "M01",
+    challengeId: m01Quiz.challengeId,
+    answer: m01Quiz.correctAnswer,
+  });
+  assert.equal(dupQuiz?.xpNewlyAwarded, 0);
+  const dupLab = await useAppStore.getState().completeInteractiveChallenge("M04", 100);
+  assert.equal(dupLab.xpAwarded, 0);
+  assert.equal(useAppStore.getState().profile?.totalXP, 295);
   assert.equal(reloaded.missions.find((m) => m.missionId === "M01")?.status, "completed");
   assert.equal(reloaded.missions.find((m) => m.missionId === "M02")?.status, "in_progress");
   assert.equal(reloaded.achievements.some((a) => a.achievementId === "A01"), true);
@@ -691,6 +719,12 @@ test("Phase 4 IndexedDB Persistence: full CRUD across all 6 stores survives simu
   assert.equal(prefsAfterReset.soundEnabled, false);
   assert.equal(prefsAfterReset.animationSpeed, 1.5);
   assert.equal(prefsAfterReset.reducedMotion, true);
+
+  // Confirm reset cleared all idempotency keys so fresh earning works cleanly after reset
+  const reEarned = await useAppStore.getState().completeMission("M01");
+  assert.equal(reEarned.alreadyCompleted, false);
+  assert.equal(reEarned.xpAwarded, 175);
+  assert.deepEqual(reEarned.unlockedAchievements, ["A01"]);
   } finally {
     restoreWindow();
   }
@@ -709,8 +743,8 @@ test("Phase 4 UI Integration: Top HUD, 5-state 3D Mission Hub, previous-answer r
     status,
     mastery: assessmentStatus === "mastered" ? 100 : 0,
     xpEarned: 0,
-    completedChallenges: assessmentStatus === "mastered" ? 4 : 0,
-    totalChallenges: 4,
+    completedChallenges: assessmentStatus === "mastered" ? 5 : 0,
+    totalChallenges: 5,
     currentLearningLevel: "explorer",
     assessmentStatus,
     updatedAt: "2026-12-11T00:00:00.000Z",
@@ -766,7 +800,7 @@ test("Phase 4 UI Integration: Top HUD, 5-state 3D Mission Hub, previous-answer r
       attemptKind: "quiz",
       answer: m01Challenges[0].correctAnswer,
       isCorrect: true,
-      score: 25,
+      score: 20,
       hintsUsed: 0,
       timeTakenMs: 800,
       attemptedAt: "2026-12-11T00:02:00.000Z",
@@ -785,10 +819,187 @@ test("Phase 4 UI Integration: Top HUD, 5-state 3D Mission Hub, previous-answer r
   assert.ok(quizHtml.includes("Previous Answers (2)"));
   assert.ok(quizHtml.includes("Correct"));
 
-  // Learning Dashboard displays Lab Challenge column, Optional Knowledge Checks & Achievements
+  // Learning Dashboard displays Lab Challenge column, Optional Knowledge Checks & Exploration Achievements
   const dashHtml = renderToStaticMarkup(React.createElement(ProgressScreen));
   assert.ok(dashHtml.includes("Lab Challenge"));
   assert.ok(dashHtml.includes("Optional Knowledge Checks"));
-  assert.ok(dashHtml.includes("Best Quiz"));
+  assert.ok(dashHtml.includes("Best / Latest"));
+  assert.ok(dashHtml.includes("Exploration Achievements"));
   assert.equal(/day streak|daily login/i.test(dashHtml), false);
+});
+
+// ============================================================================
+// 6. Phase 4 Final Quality Review: Exploration Achievements & 4 Dashboard States
+// ============================================================================
+
+test("Phase 4 Audit: Exploration Achievements never claim technical mastery & Dashboard exposes 4 honest assessment states", () => {
+  // 1. Audit all 9 Exploration Achievements
+  assert.equal(ACHIEVEMENTS.length, 9);
+  for (const ach of ACHIEVEMENTS) {
+    assert.equal(ach.category, "exploration");
+    assert.ok(ach.unlockCondition.length > 10, `Missing unlockCondition on ${ach.achievementId}`);
+    assert.equal(ach.xpAwarded, 75);
+    assert.equal(
+      /\bmaster\b/i.test(ach.title),
+      false,
+      `Exploration achievement ${ach.achievementId} title "${ach.title}" must not claim mastery`
+    );
+    assert.equal(
+      /\bmaster\b/i.test(ach.description),
+      false,
+      `Exploration achievement ${ach.achievementId} description must not claim mastery`
+    );
+  }
+
+  // 2. Pure 4-state Dashboard classifier
+  const notAssessed = resolveDashboardAssessmentState({
+    assessedMissionCount: 0,
+    masteredMissionCount: 0,
+    totalMissions: 10,
+    weakConceptCount: 0,
+  });
+  assert.equal(notAssessed.state, "Not assessed");
+  assert.ok(notAssessed.detail.toLowerCase().includes("neither weak nor mastered"));
+
+  const conceptsToRevisit = resolveDashboardAssessmentState({
+    assessedMissionCount: 2,
+    masteredMissionCount: 0,
+    totalMissions: 10,
+    weakConceptCount: 2,
+  });
+  assert.equal(conceptsToRevisit.state, "Concepts to revisit");
+
+  const assessmentAvailable = resolveDashboardAssessmentState({
+    assessedMissionCount: 2,
+    masteredMissionCount: 1,
+    totalMissions: 10,
+    weakConceptCount: 0,
+  });
+  assert.equal(assessmentAvailable.state, "Assessment available");
+
+  const allMastered = resolveDashboardAssessmentState({
+    assessedMissionCount: 10,
+    masteredMissionCount: 10,
+    totalMissions: 10,
+    weakConceptCount: 0,
+  });
+  assert.equal(allMastered.state, "Mastered");
+
+  // 3. SSR verification of all 4 Dashboard states in ProgressScreenView
+  const baseProps = {
+    profile: {
+      learnerId: "audit_learner",
+      learningLevel: "explorer" as const,
+      totalXP: 0,
+      onboardingCompleted: true,
+      createdAt: "2026-12-11T00:00:00.000Z",
+      updatedAt: "2026-12-11T00:00:00.000Z",
+    },
+    missions: MISSIONS.map((m) => ({
+      missionId: m.missionId,
+      status: "completed" as const,
+      mastery: 0,
+      xpEarned: m.xpReward,
+      completedChallenges: 0,
+      totalChallenges: 5,
+      currentLearningLevel: "explorer" as const,
+      assessmentStatus: "not_attempted" as const,
+      updatedAt: "2026-12-11T00:00:00.000Z",
+    })),
+    achievements: [],
+    completedInteractiveChallenges: [] as MissionId[],
+    activeSessions: [],
+    savedExperiments: [],
+    experimentOverrides: DEFAULT_ATTENTION_EXPERIMENT,
+    storagePersistent: true,
+    onOpenMission: () => undefined,
+    onOpenOptionalQuiz: () => undefined,
+    onResumeActiveSession: () => undefined,
+    onLoadSavedExperiment: async () => true,
+    onResetExperimentToBaseline: () => undefined,
+    onDeleteExperiment: () => undefined,
+  };
+
+  // State A: All 10 rooms completed, 0 quizzes taken -> MUST show "Not assessed"
+  const htmlUnassessed = renderToStaticMarkup(
+    React.createElement(ProgressScreenView, {
+      ...baseProps,
+      challengeAttempts: [],
+    })
+  );
+  assert.ok(htmlUnassessed.includes("Not assessed"));
+  assert.ok(htmlUnassessed.includes("Unassessed concepts are neither weak nor mastered"));
+
+  // State B: Attempted 1 wrong answer -> MUST show "Concepts to revisit (1)"
+  const htmlRevisit = renderToStaticMarkup(
+    React.createElement(ProgressScreenView, {
+      ...baseProps,
+      challengeAttempts: [
+        {
+          attemptId: "a_wrong",
+          missionId: "M01",
+          challengeId: "M01_Q1",
+          attemptKind: "quiz",
+          answer: 2,
+          isCorrect: false,
+          score: 0,
+          hintsUsed: 0,
+          timeTakenMs: 300,
+          attemptedAt: "2026-12-11T00:01:00.000Z",
+        },
+      ],
+    })
+  );
+  assert.ok(htmlRevisit.includes("Concepts to revisit (1)"));
+  assert.ok(htmlRevisit.includes("Retry Question"));
+
+  // State C: 1 mission assessed cleanly, 9 remaining -> MUST show "Assessment available"
+  const htmlAvailable = renderToStaticMarkup(
+    React.createElement(ProgressScreenView, {
+      ...baseProps,
+      challengeAttempts: [
+        {
+          attemptId: "a_ok",
+          missionId: "M01",
+          challengeId: "M01_Q1",
+          attemptKind: "quiz",
+          answer: 0,
+          isCorrect: true,
+          score: 20,
+          hintsUsed: 0,
+          timeTakenMs: 300,
+          attemptedAt: "2026-12-11T00:02:00.000Z",
+        },
+      ],
+    })
+  );
+  assert.ok(htmlAvailable.includes("Assessment available"));
+
+  // State D: 4/5 solved across all 10 missions (80% each) -> MUST show "Mastered"
+  const masteredAttempts: ChallengeAttempt[] = [];
+  for (const m of MISSIONS) {
+    const qs = getChallengesForMission(m.missionId).slice(0, 4);
+    for (const q of qs) {
+      masteredAttempts.push({
+        attemptId: `m_${q.challengeId}`,
+        missionId: m.missionId,
+        challengeId: q.challengeId,
+        attemptKind: "quiz",
+        answer: q.correctAnswer,
+        isCorrect: true,
+        score: 20,
+        hintsUsed: 0,
+        timeTakenMs: 250,
+        attemptedAt: "2026-12-11T00:03:00.000Z",
+      });
+    }
+  }
+  const htmlMastered = renderToStaticMarkup(
+    React.createElement(ProgressScreenView, {
+      ...baseProps,
+      challengeAttempts: masteredAttempts,
+    })
+  );
+  assert.ok(htmlMastered.includes("80%"));
+  assert.ok(htmlMastered.includes("Mastered"));
 });

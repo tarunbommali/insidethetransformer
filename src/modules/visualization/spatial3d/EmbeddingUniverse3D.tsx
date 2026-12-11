@@ -184,7 +184,7 @@ export function EmbeddingUniverse3D({
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
-    const { envTexture } = attachStudioEnvironmentAndLights(scene, renderer, 0x0b0f18, 0.03);
+    const { envTarget } = attachStudioEnvironmentAndLights(scene, renderer, 0x0b0f18, 0.03);
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
 
     // Grounded precision grid plane below the vector space
@@ -250,7 +250,7 @@ export function EmbeddingUniverse3D({
 
     // Orbit controls
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = !isSoftwareGl;
+    controls.enableDamping = !isSoftwareGl && !stateRef.current.reducedMotion;
     controls.dampingFactor = 0.07;
     controls.minDistance = 3.2;
     controls.maxDistance = 14;
@@ -551,13 +551,19 @@ export function EmbeddingUniverse3D({
         pulseOrb.position.copy(_pulsePos);
       }
 
+      controls.enableDamping = !isSoftwareGl && !s.reducedMotion;
       controls.update();
       renderer.render(scene, camera);
 
       if (isSoftwareGl) {
-        scheduleAfterDraw(renderer, tick, (id) => {
-          timerId = id;
-        });
+        scheduleAfterDraw(
+          renderer,
+          tick,
+          (id) => {
+            timerId = id;
+          },
+          () => disposed
+        );
       } else {
         rafId = window.requestAnimationFrame(tick);
       }
@@ -575,7 +581,7 @@ export function EmbeddingUniverse3D({
       renderer.domElement.removeEventListener("webglcontextlost", handleContextLost);
       controls.dispose();
       disposeObjectHierarchy(scene);
-      envTexture.dispose();
+      envTarget.dispose();
       floorTex.dispose();
       renderer.dispose();
     };

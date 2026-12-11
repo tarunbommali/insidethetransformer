@@ -166,7 +166,7 @@ export function TransformerBlock3D({
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
-    const { envTexture } = attachStudioEnvironmentAndLights(scene, renderer, 0x0b0f18, 0.02);
+    const { envTarget } = attachStudioEnvironmentAndLights(scene, renderer, 0x0b0f18, 0.02);
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
 
     const floorTex = createGridFloorTexture(maxAniso);
@@ -319,7 +319,7 @@ export function TransformerBlock3D({
     scene.add(mainPulseA, mainPulseB, resPulse1, resPulse2);
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = !isSoftwareGl;
+    controls.enableDamping = !isSoftwareGl && !stateRef.current.reducedMotion;
     controls.dampingFactor = 0.07;
     controls.minDistance = 5.5;
     controls.maxDistance = 19;
@@ -410,13 +410,19 @@ export function TransformerBlock3D({
       res2Curve.getPoint((uRes + 0.35) % 1, _pt);
       resPulse2.position.copy(_pt);
 
+      controls.enableDamping = !isSoftwareGl && !s.reducedMotion;
       controls.update();
       renderer.render(scene, camera);
 
       if (isSoftwareGl) {
-        scheduleAfterDraw(renderer, tick, (id) => {
-          timerId = id;
-        });
+        scheduleAfterDraw(
+          renderer,
+          tick,
+          (id) => {
+            timerId = id;
+          },
+          () => disposed
+        );
       } else {
         rafId = window.requestAnimationFrame(tick);
       }
@@ -434,7 +440,7 @@ export function TransformerBlock3D({
       renderer.domElement.removeEventListener("webglcontextlost", onLost);
       controls.dispose();
       disposeObjectHierarchy(scene);
-      envTexture.dispose();
+      envTarget.dispose();
       floorTex.dispose();
       renderer.dispose();
     };

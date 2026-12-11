@@ -4,9 +4,11 @@ import {
   AssessmentStatus,
   ChallengeAttempt,
   ChallengeDefinition,
+  DashboardAssessmentState,
   MasteryTier,
   MissionId,
   MissionProgress,
+  RewardEventKind,
   TransformerConfig,
 } from "../../shared/types";
 import { DetailedForwardPassOutput } from "../../transformer/engine";
@@ -35,8 +37,18 @@ export interface MissionMasterySummary {
   missionId: MissionId;
   totalChallenges: number;
   attemptedUniqueCount: number;
+  /** Best cumulative unique questions ever solved correctly (never decreases on retakes). */
   solvedUniqueCount: number;
+  /** Best cumulative mastery percentage (0..100). */
   masteryPercent: number;
+  /** Count of unique mission questions whose most recent attempt was correct. */
+  latestSolvedUniqueCount: number;
+  /** Percentage of mission questions correct on their most recent attempt (0..100). */
+  latestMasteryPercent: number;
+  /** Total quiz attempt submissions recorded for this mission. */
+  totalAttemptsCount: number;
+  /** ISO timestamp of the most recent attempt for this mission, or null if unattempted. */
+  latestAttemptAt: string | null;
   assessmentStatus: AssessmentStatus;
   tier: MasteryTier;
 }
@@ -102,6 +114,97 @@ export function formatAssessmentStatusLabel(
   if (status === "mastered") return "Mastered";
   if (status === "attempted") return "Practiced";
   return "Not Assessed";
+}
+
+export interface DashboardAssessmentSummary {
+  state: DashboardAssessmentState;
+  detail: string;
+}
+
+/**
+ * Classifies the Learning Dashboard concept-assessment state honestly across 4 states:
+ * - "Not assessed": 0 optional quizzes attempted (never implies mastery or weakness).
+ * - "Concepts to revisit": >= 1 attempted question missed on most recent try.
+ * - "Mastered": all missions assessed and mastered (>= 80%) with 0 weak concepts.
+ * - "Assessment available": >= 1 mission assessed with 0 missed concepts remaining, while other quizzes remain optional/unassessed.
+ */
+export function resolveDashboardAssessmentState(params: {
+  assessedMissionCount: number;
+  masteredMissionCount: number;
+  totalMissions: number;
+  weakConceptCount: number;
+}): DashboardAssessmentSummary {
+  const { assessedMissionCount, masteredMissionCount, totalMissions, weakConceptCount } = params;
+
+  if (assessedMissionCount <= 0) {
+    return {
+      state: "Not assessed",
+      detail:
+        "No optional knowledge checks have been attempted yet. Unassessed concepts are neither weak nor mastered — take any optional quiz whenever you want diagnostic feedback.",
+    };
+  }
+
+  if (weakConceptCount > 0) {
+    return {
+      state: "Concepts to revisit",
+      detail: `${weakConceptCount} voluntarily attempted ${
+        weakConceptCount === 1 ? "concept" : "concepts"
+      } missed on the most recent try. Review the explanation or retry anytime with zero penalty.`,
+    };
+  }
+
+  if (assessedMissionCount >= totalMissions && masteredMissionCount >= totalMissions) {
+    return {
+      state: "Mastered",
+      detail: `All ${totalMissions} optional knowledge checks have reached mastery (≥80%, at least 4 of 5 correct) with no outstanding concepts to revisit.`,
+    };
+  }
+
+  const remaining = Math.max(0, totalMissions - assessedMissionCount);
+  return {
+    state: "Assessment available",
+    detail:
+      remaining > 0
+        ? `No missed concepts across the ${assessedMissionCount} assessed ${
+            assessedMissionCount === 1 ? "mission" : "missions"
+          }. ${remaining} optional ${
+            remaining === 1 ? "quiz remains" : "quizzes remain"
+          } unassessed and available whenever you choose.`
+        : `No missed concepts remaining across all ${assessedMissionCount} assessed missions. Continue practicing any mission below 80% (4/5) to reach mastery.`,
+  };
+}
+
+/**
+ * Deterministic unique idempotency key for every XP and achievement reward event.
+ */
+export function buildRewardIdempotencyKey(kind: RewardEventKind, entityId: string): string {
+  return `${kind}:${entityId}`;
+}
+
+/**
+ * Reconstructs the complete set of already-awarded reward idempotency keys from persisted records.
+ * Guarantees zero duplicate XP across mission completions, quiz retakes, lab repeats, and achievements.
+ */
+export function extractAwardedRewardKeys(params: {
+  missions: MissionProgress[];
+  challengeAttempts: ChallengeAttempt[];
+  achievements: Achievement[];
+}): Set<string> {
+  const keys = new Set<string>();
+  for (const m of params.missions) {
+    if (m.status === "completed") {
+      keys.add(buildRewardIdempotencyKey("mission", m.missionId));
+    }
+  }
+  for (const att of params.challengeAttempts) {
+    if (!att.isCorrect) continue;
+    const isLab = att.attemptKind === "lab" || att.challengeId.startsWith("LAB_");
+    keys.add(buildRewardIdempotencyKey(isLab ? "lab" : "quiz", att.challengeId));
+  }
+  for (const ach of params.achievements) {
+    keys.add(buildRewardIdempotencyKey("achievement", ach.achievementId));
+  }
+  return keys;
 }
 
 /**
@@ -315,6 +418,10 @@ export function computeMissionMastery(
       attemptedUniqueCount: 0,
       solvedUniqueCount: 0,
       masteryPercent: 0,
+      latestSolvedUniqueCount: 0,
+      latestMasteryPercent: 0,
+      totalAttemptsCount: 0,
+      latestAttemptAt: null,
       assessmentStatus: "not_attempted",
       tier: "Not Assessed",
     };
@@ -322,15 +429,34 @@ export function computeMissionMastery(
 
   const attemptedSet = new Set<string>();
   const solvedSet = new Set<string>();
+  const latestByChallenge = new Map<string, ChallengeAttempt>();
+  let latestAttemptAt: string | null = null;
+
   for (const att of missionAttempts) {
     attemptedSet.add(att.challengeId);
     if (att.isCorrect) {
       solvedSet.add(att.challengeId);
     }
+    const existingLatest = latestByChallenge.get(att.challengeId);
+    if (!existingLatest || att.attemptedAt.localeCompare(existingLatest.attemptedAt) >= 0) {
+      latestByChallenge.set(att.challengeId, att);
+    }
+    if (!latestAttemptAt || att.attemptedAt.localeCompare(latestAttemptAt) > 0) {
+      latestAttemptAt = att.attemptedAt;
+    }
+  }
+
+  let latestSolvedUniqueCount = 0;
+  for (const latest of latestByChallenge.values()) {
+    if (latest.isCorrect) {
+      latestSolvedUniqueCount += 1;
+    }
   }
 
   const masteryPercent =
     totalChallenges > 0 ? Math.round((solvedSet.size / totalChallenges) * 100) : 0;
+  const latestMasteryPercent =
+    totalChallenges > 0 ? Math.round((latestSolvedUniqueCount / totalChallenges) * 100) : 0;
 
   const assessmentStatus: AssessmentStatus =
     masteryPercent >= 80 ? "mastered" : "attempted";
@@ -348,6 +474,10 @@ export function computeMissionMastery(
     attemptedUniqueCount: attemptedSet.size,
     solvedUniqueCount: solvedSet.size,
     masteryPercent,
+    latestSolvedUniqueCount,
+    latestMasteryPercent,
+    totalAttemptsCount: missionAttempts.length,
+    latestAttemptAt,
     assessmentStatus,
     tier,
   };
